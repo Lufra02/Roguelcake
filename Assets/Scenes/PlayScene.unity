@@ -398,7 +398,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::UIButtonVisual
   normalSprite: {fileID: -23436907, guid: 45e87de51073bdd40ae3e7e957e78939, type: 3}
-  hoverSprite: {fileID: -23436907, guid: 45e87de51073bdd40ae3e7e957e78939, type: 3}
+  hoverSprite: {fileID: 772966970, guid: ad2cbf7e0d6bff742962486f0d0d6ec3, type: 3}
 --- !u!65 &23258270
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -6882,7 +6882,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::UIButtonVisual
   normalSprite: {fileID: -23436907, guid: 45e87de51073bdd40ae3e7e957e78939, type: 3}
-  hoverSprite: {fileID: -23436907, guid: 45e87de51073bdd40ae3e7e957e78939, type: 3}
+  hoverSprite: {fileID: 772966970, guid: ad2cbf7e0d6bff742962486f0d0d6ec3, type: 3}
 --- !u!1 &1510906745
 GameObject:
   m_ObjectHideFlags: 0
