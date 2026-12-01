@@ -100,6 +100,13 @@ MonoBehaviour:
   - {fileID: 2035613938696333326}
   whiteFlashMaterial: {fileID: 2100000, guid: 4782be2ac909ff54d952b5fdab02899f, type: 2}
   flashDuration: 0.1
+  knockbackForce: 5
+  knockbackDuration: 0.5
+  knockbackAnimState: Knockback
+  knockbackTriggerName: 
+  squashTarget: {fileID: 7806708053725860129}
+  hitStretchScale: {x: 2.8, y: 2.66, z: 2.39}
+  squashDuration: 0.14
   maxHealth: 10
   currentHealth: 10
   moveSpeed: 1.2
@@ -492,5 +499,10 @@ SkinnedMeshRenderer:
 --- !u!4 &7776110394158924859 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: 84b665d9ea176924e8416bb91b789b61, type: 3}
+  m_PrefabInstance: {fileID: 7809508150493422544}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &7806708053725860129 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: -9208157176492756239, guid: 84b665d9ea176924e8416bb91b789b61, type: 3}
   m_PrefabInstance: {fileID: 7809508150493422544}
   m_PrefabAsset: {fileID: 0}

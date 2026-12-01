@@ -5,16 +5,31 @@ using System.Collections;
 public abstract class Enemy : MonoBehaviour, IDamageable
 {
     [Header("Hit Particle Effect")]
-    [SerializeField] private GameObject hitParticlePrefab; 
-    [SerializeField] private Transform hitParticleSpawnPoint; 
+    [SerializeField] private GameObject hitParticlePrefab;
+    [SerializeField] private Transform hitParticleSpawnPoint;
 
     [Header("Hit Flash Effect")]
-    [SerializeField] private Renderer[] enemyRenderers; 
-    [SerializeField] private Material whiteFlashMaterial; 
+    [SerializeField] private Renderer[] enemyRenderers;
+    [SerializeField] private Material whiteFlashMaterial;
     [SerializeField] private float flashDuration = 0.1f;
 
+    [Header("Hit Knockback")]
+    [SerializeField] private float knockbackForce = 3.5f;
+    [SerializeField] private float knockbackDuration = 0.12f;
+    [SerializeField] private string knockbackAnimState = "Knockback"; 
+    [SerializeField] private string knockbackTriggerName = "";          
+    private bool isKnockedBack = false;
+
+    [Header("Hit Squash & Stretch")]
+    [SerializeField] private Transform squashTarget; // Opcional: si queda vacío, usa transform
+    [SerializeField] private Vector3 hitStretchScale = new Vector3(1.18f, 0.82f, 1.18f);
+    [SerializeField] private float squashDuration = 0.14f;
+
     private Coroutine flashCoroutine;
+    private Coroutine knockbackCoroutine;
+    private Coroutine squashCoroutine;
     private Material[][] originalMaterials; // Guarda los materiales originales de cada pieza
+    private Vector3 originalScale;
 
     [Header("Main Attributes")]
     [SerializeField] protected float maxHealth = 100f;
@@ -73,6 +88,9 @@ public abstract class Enemy : MonoBehaviour, IDamageable
             }
         }
 
+        Transform scaleRef = squashTarget != null ? squashTarget : transform;
+        originalScale = scaleRef.localScale;
+
         enemyRB = GetComponent<Rigidbody>();
         enemyCollider = GetComponent<Collider>();
         agent = GetComponent<NavMeshAgent>();
@@ -106,6 +124,8 @@ public abstract class Enemy : MonoBehaviour, IDamageable
         if (gameManager != null)
             gameManager.onChangeGameState -= OnChangeGameStateCallback;
 
+        ResetHitJuice();
+        isKnockedBack = false;
         isGamePaused = false;
     }
 
@@ -148,16 +168,18 @@ public abstract class Enemy : MonoBehaviour, IDamageable
 
         UpdateHitbox();
 
-        if (animator != null)
+        if (animator != null && !isKnockedBack)
         {
-            // Solo reproduce caminar si la distancia es mayor al rango de ataque (es decir, está persiguiendo)
             float distanciaActual = Vector3.Distance(transform.position, target.position);
             if (distanciaActual > attackRange)
             {
-                animator.Play("Caminar");
+                AnimatorStateInfo stateInfo = animator.GetCurrentAnimatorStateInfo(0);
+                if (!stateInfo.IsName("Caminar"))
+                {
+                    animator.Play("Caminar");
+                }
             }
         }
-
         float distance = Vector3.Distance(transform.position, target.position);
 
         if (distance <= attackRange)
@@ -266,7 +288,7 @@ public abstract class Enemy : MonoBehaviour, IDamageable
 
         hasHitThisAttack = true;   // un solo golpe por ataque
         // Debug.Log($"<color=red>{name} golpea al jugador con {damage} de daño!</color>");
-        ph.TakeDamage(damage, true, transform.position); // <--- AQUÍ le mandamos la posición del enemigo
+        ph.TakeDamage(damage, true, transform.position);
         DeactivateHitbox();
     }
 
@@ -274,18 +296,30 @@ public abstract class Enemy : MonoBehaviour, IDamageable
 
     public void TakeDamage(float amount)
     {
+        TakeDamage(amount, null);
+    }
+
+    public void TakeDamage(float amount, Vector3? hitSourcePosition)
+    {
         if (isDead)
             return;
+
+        print("Fue golpeado por el player");
 
         amount = Mathf.Max(0f, amount);
         currentHealth -= amount;
 
-        OnDamageTaken(amount);
+        OnDamageTaken(amount, hitSourcePosition);
         if (currentHealth <= 0f)
             Die();
     }
 
     protected virtual void OnDamageTaken(float damage)
+    {
+        OnDamageTaken(damage, null);
+    }
+
+    protected virtual void OnDamageTaken(float damage, Vector3? hitSourcePosition)
     {
         if (hitParticlePrefab != null)
         {
@@ -300,12 +334,32 @@ public abstract class Enemy : MonoBehaviour, IDamageable
             }
             Destroy(hitFx, 2f); // Limpieza automática de memoria
         }
-        if (enemyRenderers != null && enemyRenderers.Length > 0 && !isDead)
-        {
-            if (flashCoroutine != null)
-                StopCoroutine(flashCoroutine);
 
-            flashCoroutine = StartCoroutine(FlashRoutine());
+        if (!isDead)
+        {
+            if (enemyRenderers != null && enemyRenderers.Length > 0)
+            {
+                if (flashCoroutine != null)
+                    StopCoroutine(flashCoroutine);
+
+                flashCoroutine = StartCoroutine(FlashRoutine());
+            }
+
+            if (knockbackForce > 0f && knockbackDuration > 0f)
+            {
+                if (knockbackCoroutine != null)
+                    StopCoroutine(knockbackCoroutine);
+
+                knockbackCoroutine = StartCoroutine(KnockbackRoutine(hitSourcePosition));
+            }
+
+            if (squashDuration > 0f)
+            {
+                if (squashCoroutine != null)
+                    StopCoroutine(squashCoroutine);
+
+                squashCoroutine = StartCoroutine(SquashAndStretchRoutine());
+            }
         }
     }
 
@@ -315,9 +369,7 @@ public abstract class Enemy : MonoBehaviour, IDamageable
         isDead = true;
         currentHealth = 0f;
 
-        // Detenemos la corrutina de flash si estaba activa
-        if (flashCoroutine != null)
-            StopCoroutine(flashCoroutine);
+        ResetHitJuice();
 
         // Restauramos materiales originales al morir para evitar bugs visuales en el pool
         if (enemyRenderers != null && originalMaterials != null)
@@ -353,6 +405,8 @@ public abstract class Enemy : MonoBehaviour, IDamageable
         attackTimer = 0f;
         DeactivateHitbox();
         this.enabled = true;
+
+        ResetHitJuice();
 
         // Restauramos renderers y materiales al inicializar (indispensable para Object Pooling)
         if (enemyRenderers != null && originalMaterials != null)
@@ -395,6 +449,143 @@ public abstract class Enemy : MonoBehaviour, IDamageable
             enemyRB.linearVelocity = Vector3.zero;     // en Unity 2022 o anterior: enemyRB.velocity
             enemyRB.angularVelocity = Vector3.zero;
         }
+    }
+
+    private void ResetHitJuice()
+    {
+        if (flashCoroutine != null)
+        {
+            StopCoroutine(flashCoroutine);
+            flashCoroutine = null;
+        }
+
+        if (knockbackCoroutine != null)
+        {
+            StopCoroutine(knockbackCoroutine);
+            knockbackCoroutine = null;
+        }
+
+        if (squashCoroutine != null)
+        {
+            StopCoroutine(squashCoroutine);
+            squashCoroutine = null;
+        }
+
+        Transform scaleRef = squashTarget != null ? squashTarget : transform;
+        scaleRef.localScale = originalScale;
+    }
+
+    private IEnumerator KnockbackRoutine(Vector3? hitSourcePosition)
+    {
+        Vector3 dir;
+        if (hitSourcePosition.HasValue)
+        {
+            dir = transform.position - hitSourcePosition.Value;
+            dir.y = 0f;
+        }
+        else
+        {
+            dir = -transform.forward;
+            dir.y = 0f;
+        }
+
+        if (dir.sqrMagnitude <= 0.0001f)
+            dir = -transform.forward;
+
+        dir.Normalize();
+
+        bool wasAgentStopped = false;
+        if (agent != null && agent.isActiveAndEnabled && agent.isOnNavMesh)
+        {
+            wasAgentStopped = agent.isStopped;
+            agent.isStopped = true;
+        }
+
+        float elapsed = 0f;
+
+        isKnockedBack = true;
+
+        if (animator != null && !IsPausedOrInShop() && !isDead)
+        {
+            if (!string.IsNullOrEmpty(knockbackTriggerName))
+                animator.SetTrigger(knockbackTriggerName);
+            else if (!string.IsNullOrEmpty(knockbackAnimState))
+                animator.Play(knockbackAnimState);
+        }
+        while (elapsed < knockbackDuration)
+        {
+            if (!IsPausedOrInShop() && !isDead)
+            {
+                float dt = Time.deltaTime;
+                // Decae suavemente la fuerza del empujón durante la duración
+                float strength = 1f - (elapsed / knockbackDuration);
+                Vector3 step = dir * (knockbackForce * strength * dt);
+
+                if (agent != null && agent.isActiveAndEnabled && agent.isOnNavMesh)
+                {
+                    agent.Move(step);
+                }
+                else if (enemyRB != null && !enemyRB.isKinematic)
+                {
+                    enemyRB.MovePosition(enemyRB.position + step);
+                }
+                else
+                {
+                    transform.position += step;
+                }
+
+                elapsed += dt;
+            }
+            yield return null;
+        }
+
+        if (agent != null && agent.isActiveAndEnabled && agent.isOnNavMesh && !isDead)
+        {
+            agent.isStopped = wasAgentStopped;
+        }
+        isKnockedBack = false;
+        knockbackCoroutine = null;
+    }
+
+    private IEnumerator SquashAndStretchRoutine()
+    {
+        Transform scaleRef = squashTarget != null ? squashTarget : transform;
+        Vector3 targetScale = new Vector3(
+            originalScale.x * hitStretchScale.x,
+            originalScale.y * hitStretchScale.y,
+            originalScale.z * hitStretchScale.z
+        );
+
+        float halfDuration = squashDuration * 0.5f;
+        float elapsed = 0f;
+
+        // Ida hacia el squash/stretch
+        while (elapsed < halfDuration)
+        {
+            if (!IsPausedOrInShop() && !isDead)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / halfDuration);
+                scaleRef.localScale = Vector3.Lerp(originalScale, targetScale, t);
+            }
+            yield return null;
+        }
+
+        // Regreso suave a la escala original
+        elapsed = 0f;
+        while (elapsed < halfDuration)
+        {
+            if (!IsPausedOrInShop() && !isDead)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / halfDuration);
+                scaleRef.localScale = Vector3.Lerp(targetScale, originalScale, t);
+            }
+            yield return null;
+        }
+
+        scaleRef.localScale = originalScale;
+        squashCoroutine = null;
     }
 
     private IEnumerator FlashRoutine()

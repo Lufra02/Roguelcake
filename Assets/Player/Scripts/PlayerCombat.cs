@@ -103,10 +103,13 @@ public class PlayerCombat : MonoBehaviour
 
         foreach (Collider hit in hits)
         {
-            var damageable = hit.GetComponent<IDamageable>();
+            var damageable = hit.GetComponentInParent<IDamageable>();
             if (damageable != null)
             {
-                damageable.TakeDamage(stats.physicalDamage);
+                if (damageable is Enemy enemy)
+                    enemy.TakeDamage(stats.physicalDamage, transform.position);
+                else
+                    damageable.TakeDamage(stats.physicalDamage);
             }
         }
     }
